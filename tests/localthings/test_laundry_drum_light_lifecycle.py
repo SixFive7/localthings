@@ -90,6 +90,9 @@ async def test_light_service_works_without_smart_control_and_confirms(
             patch.object(LocalThingsCoordinator, "_CONFIRM_DELAY_S", 0),
         ):
             if confirmed:
+                # A washer's poll right after the write counts, so it has to
+                # report what the board took.
+                resources[HREF] = after
                 await hass.services.async_call(
                     "light", "turn_on", {"entity_id": entity_id}, blocking=True
                 )

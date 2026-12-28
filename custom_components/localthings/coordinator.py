@@ -2556,7 +2556,7 @@ class LocalThingsCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         known = {*self._hot_hrefs, *self._warm_hrefs}
         always = [h for h in self._quick_hrefs if h in known]
         turns = [h for h in self._quick_turns if h in known]
-        ends = time.monotonic() + 2 * SUMMARY_INTERVAL_S
+        ends = time.monotonic() + 20 * self._SUBPOLL_STEP_S
         while time.monotonic() < ends:
             started = time.monotonic()
             off = (self._cache.get("/power/0") or {}).get("value") is False

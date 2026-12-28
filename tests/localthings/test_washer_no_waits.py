@@ -91,6 +91,7 @@ async def _rounds(coordinator, monkeypatch, seconds):
         return {}, 0.0
 
     monkeypatch.setattr(coordinator, "_async_subpoll_batch", batch)
+    monkeypatch.setattr(coordinator, "_SUBPOLL_STEP_S", 3.0)
     coordinator._hot_hrefs = [STATE]
     coordinator._warm_hrefs = [COURSE, POWER, REMOTE, SETTINGS]
     task = asyncio.create_task(coordinator._run_subpolls())
