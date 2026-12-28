@@ -178,6 +178,9 @@ class ObserveManager:
         # When the write that armed each window was acknowledged; absent until
         # then. Guarded by _settle_lock.
         self._settle_acked: dict[str, float] = {}
+        # Per href whose window ended at the acknowledgement, when that was: a
+        # read started before it can still hold the replaced value.
+        self._released_at: dict[str, float] = {}
         self._settle_lock = threading.Lock()
         self._cache_lock = threading.Lock()
         # Per href, when a push last carried each field, so a read that
@@ -299,12 +302,25 @@ class ObserveManager:
             self._settle_until[href] = deadline
             return deadline
 
-    def write_acknowledged(self, href: str, armed: float) -> None:
+    def write_acknowledged(self, href: str, armed: float, *, release: bool = False) -> None:
         """The write that armed the window ending at `armed` has landed. A
-        newer write's window still waits for its own."""
+        newer write's window still waits for its own. `release` ends the
+        window here; only a read started earlier is still refused."""
         with self._settle_lock:
-            if self._settle_until.get(href) == armed:
-                self._settle_acked[href] = time.monotonic()
+            if self._settle_until.get(href) != armed:
+                return
+            now = time.monotonic()
+            if release:
+                self._settle_until.pop(href, None)
+                self._settle_echoes.pop(href, None)
+                self._released_at[href] = now
+            else:
+                self._settle_acked[href] = now
+
+    def _read_before_release(self, href: str, read_since: float | None) -> bool:
+        with self._settle_lock:
+            released = self._released_at.get(href)
+        return released is not None and read_since is not None and read_since < released
 
     def _changed_at_appliance(self, href: str, rep: dict, read_since: float | None) -> bool:
         """Whether `rep` holds a value no echo of the settling writes could;
@@ -417,6 +433,9 @@ class ObserveManager:
             and not self._changed_at_appliance(href, rep, read_since)
         ):
             self.log.debug("dropping %s update for %s (settling)", source, href)
+            return False
+        if source != "optimistic" and self._read_before_release(href, read_since):
+            self.log.debug("dropping %s update for %s (read before the write)", source, href)
             return False
         with self._cache_lock:
             if read_since is not None:

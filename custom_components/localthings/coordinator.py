@@ -94,6 +94,7 @@ from .registry.adapter import flatten
 from .registry.batch import is_stub_rep, parse_device0_batch
 from .registry.by_type import WRITE_ONLY_PROBES, registry_for
 from .registry.by_type import resolve as resolve_registry
+from .registry.by_type._base import DeviceRegistry
 from .registry.capabilities import cook, range_hood, tv
 from .registry.capabilities.common import (
     REMOTE_CONTROL_HREFS,
@@ -859,6 +860,11 @@ class LocalThingsCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._read_per_href_lock = False
         self._keys_quiet_until = 0.0
         self._write_settle_s: float = self._POST_TIMEOUT_S + self._POLL_TIMEOUT_S
+        self._settle_until_ack = False
+        self._quick_poll_s: float | None = None
+        self._quick_hrefs: tuple[str, ...] = ()
+        self._quick_turns: tuple[str, ...] = ()
+        self._quick_turn = 0
 
     # ------------------------------------------------------------------
     # Session management (all blocking — must run in executor)
@@ -2532,6 +2538,41 @@ class LocalThingsCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # Sub-poll loop (runs between summary polls)
     # ------------------------------------------------------------------
 
+    # A read the board answers takes about 0.3 s. One it doesn't mustn't hold
+    # the session lock, which a write waits for, for the usual 10 s.
+    _QUICK_TIMEOUT_S: float = 3.0
+    # Between rounds while the appliance is off.
+    _QUICK_OFF_POLL_S: float = 3.0
+
+    def _use_quick_reads(self, family: DeviceRegistry) -> None:
+        self._settle_until_ack = family.settle_until_ack
+        self._quick_poll_s = family.quick_poll_s
+        self._quick_hrefs = family.quick_hrefs
+        self._quick_turns = family.quick_turns
+
+    async def _run_quick_reads(self, interval: float) -> None:
+        """Read the family's quick hrefs until the next summary poll cancels
+        this. One lock hold per href, so a write waits for one read at most."""
+        known = {*self._hot_hrefs, *self._warm_hrefs}
+        always = [h for h in self._quick_hrefs if h in known]
+        turns = [h for h in self._quick_turns if h in known]
+        ends = time.monotonic() + 2 * SUMMARY_INTERVAL_S
+        while time.monotonic() < ends:
+            started = time.monotonic()
+            off = (self._cache.get("/power/0") or {}).get("value") is False
+            hrefs = list(always)
+            if off and "/power/0" in known:
+                hrefs.append("/power/0")
+            elif turns:
+                hrefs.append(turns[self._quick_turn % len(turns)])
+                self._quick_turn += 1
+            if not hrefs:
+                return
+            for href in hrefs:
+                await self._async_subpoll_batch([href], {"timeout": self._QUICK_TIMEOUT_S})
+            pause = self._QUICK_OFF_POLL_S if off else interval
+            await asyncio.sleep(max(0.1, started + pause - time.monotonic()))
+
     async def _run_subpolls(self, force: bool = False) -> None:
         """Poll hot/warm hrefs in the gaps between summary polls.
 
@@ -2541,6 +2582,9 @@ class LocalThingsCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         to cover (issue #92) stay on the hot/warm cadence via
         `fallback_hrefs`.
         """
+        if self._quick_poll_s is not None:
+            await self._run_quick_reads(self._quick_poll_s)
+            return
         if self._observe.mode == MODE_OBSERVE and not force:
             silent = self._observe.fallback_hrefs
             if not silent:
@@ -3405,6 +3449,7 @@ class LocalThingsCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._read_per_href_lock = family.read_per_href_lock
             if family.write_settle_s is not None:
                 self._write_settle_s = family.write_settle_s
+            self._use_quick_reads(family)
         # This partition saw the whole run, so its unbound list replaces the
         # first pass's: a sibling that materialized since binds hrefs that pass
         # reported (#911), and a type resolved since clears the unknown-type
@@ -3872,6 +3917,7 @@ class LocalThingsCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._read_per_href_lock = family.read_per_href_lock
         if family.write_settle_s is not None:
             self._write_settle_s = family.write_settle_s
+        self._use_quick_reads(family)
 
         self._discovered = True
         self._log.info(
@@ -4814,7 +4860,7 @@ class LocalThingsCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if cache_after_ack and cache_write:
             self._observe.apply(write_href, _optimistic(body), source="optimistic")
             armed_settle = _arm_settle()
-        self._observe.write_acknowledged(write_href, armed_settle)
+        self._observe.write_acknowledged(write_href, armed_settle, release=self._settle_until_ack)
         follow_up_fn = getattr(desc, "follow_up_fn", None)
         if follow_up_fn is not None and not self._is_legacy_http():
             await self._async_follow_up_write(

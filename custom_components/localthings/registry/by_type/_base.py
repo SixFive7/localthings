@@ -40,6 +40,16 @@ class DeviceRegistry:
     # each session subscribes to them, and polling goes on as before. A read
     # that finds one of those fields changed without a push subscribes again.
     pushed_hrefs: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    # Quick reads between summary polls, whether or not the board pushes: a WD10T
+    # washer accepts the subscription to /remotectrl/0 and /power/0 but pushes
+    # nothing when they change. Every round reads `quick_hrefs` and one of
+    # `quick_turns`; a round starts at most every `quick_poll_s` seconds.
+    quick_poll_s: float | None = None
+    quick_hrefs: tuple[str, ...] = ()
+    quick_turns: tuple[str, ...] = ()
+    # End the write-settle window when the board acknowledges the write, so a
+    # change made at the appliance right after it shows at once.
+    settle_until_ack: bool = False
 
 
 def unpolled(*groups: Iterable[Capability]) -> list[Capability]:

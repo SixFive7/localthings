@@ -6,6 +6,15 @@ from ._laundry import AWM_M64_IGNORED, AWM_M64_SOUND, REMOTE_MANAGEMENT_IGNORED
 
 REGISTRY = DeviceRegistry(
     name="washer",
+    quick_poll_s=1.0,
+    quick_hrefs=("/remotectrl/0", "/course/vs/0"),
+    quick_turns=(
+        "/operational/state/vs/0",
+        "/washer/vs/0",
+        "/operational/state/vs/0",
+        "/power/0",
+    ),
+    settle_until_ack=True,
     capabilities=_build(
         [
             *ignored.without(washer.HREF_DRLC),
