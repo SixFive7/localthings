@@ -24,7 +24,7 @@ from smartthings_local.ocf.state_cache import StateCache
 from smartthings_local.protocol.dtls_session import ObserveDelivery
 
 from .registry.batch import is_stub_rep
-from .registry.capabilities.common import merge_options_field
+from .registry.capabilities.common import merge_options_field, option_value
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -136,7 +136,7 @@ def _is_alarms_href(href: str) -> bool:
 
 def _scalar_fields(rep: dict) -> dict[tuple[str, ...], Any]:
     """`rep`'s plain, non-blank values by path, with items[] rows keyed by
-    their id. Numbers compare as numbers: boards mix "22" and 22.0."""
+    their id, and the options[] course. Numbers compare as numbers: boards mix "22" and 22.0."""
     fields: dict[tuple[str, ...], Any] = {}
 
     def _add(path: tuple[str, ...], values: dict) -> None:
@@ -153,6 +153,9 @@ def _scalar_fields(rep: dict) -> dict[tuple[str, ...], Any]:
     for row in rows if isinstance(rows, list) else ():
         if isinstance(row, dict) and _ITEM_ID_FIELD in row:
             _add((_ITEMS_FIELD, str(row[_ITEM_ID_FIELD])), row)
+    course = option_value(rep.get(_OPTIONS_FIELD), "Course")
+    if course is not None:
+        fields[(_OPTIONS_FIELD, "Course")] = course.upper()
     return fields
 
 

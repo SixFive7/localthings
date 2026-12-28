@@ -716,6 +716,11 @@ WASHER_COURSE = Capability(
             icon="mdi:washing-machine",
             table_href="/st/washercourse/vs/0",
             display_fn=_washer_course_label,
+            # As for the wash settings below: a course chosen on the dial just
+            # after a write stayed hidden for the settle window. A
+            # DA_WM_TP2_20_COMMON read back the old course or the written one
+            # after each write, never another.
+            settle_yields_to_change=True,
         ),
         # Same lamp token and write contract as dryer.DRYER_COURSE.
         bool_option_light(

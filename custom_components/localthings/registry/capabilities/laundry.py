@@ -813,7 +813,15 @@ def _table_id(resources, table_href):
     return None
 
 
-def cycle_select(*, translation_key, icon, table_href=None, display_fn=None, variant_fn=None):
+def cycle_select(
+    *,
+    translation_key,
+    icon,
+    table_href=None,
+    display_fn=None,
+    variant_fn=None,
+    settle_yields_to_change=False,
+):
     """A 'Cycle' select over /course/vs/0, labelled from `translation_key`.
 
     The option list, current value, and write path are shared across
@@ -841,6 +849,9 @@ def cycle_select(*, translation_key, icon, table_href=None, display_fn=None, var
     resource. variant_fn names a model instead: its catalog entry
     (`dishwasher_cycle_dw8700b`) is used where one exists, the shared
     translation_key otherwise.
+
+    settle_yields_to_change is SelectDesc's, for a board seen to go from the
+    old course straight to the written one.
 
     Any cloud "Download" programs the user has discovered and named join the
     same option list, after the local courses -- see the cloud section above.
@@ -900,6 +911,7 @@ def cycle_select(*, translation_key, icon, table_href=None, display_fn=None, var
         exists_fn=lambda rep, resources: bool(options(resources)),
         rep_fn=current,
         display_fn=label,
+        settle_yields_to_change=settle_yields_to_change,
         write_fn=cycle_write,
     )
 
